@@ -1,17 +1,17 @@
-# config.py
-import json
 import os
+import sqlite3
 from typing import Optional, Dict, Any
 from datetime import datetime
+from base64 import b64encode, b64decode
 
-# IMPORTANT: Replace "YOUR_TELEGRAM_BOT_TOKEN" with the new token you get from BotFather.
-TELEGRAM_BOT_TOKEN = "8433355554:AAH0ydBeHsHN9U-m_fh91LJ34Lml0uMZfEM"
+# Get Telegram token from environment variable
+TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN')
 
-# Your API endpoint URL from the curl command
+# Your API endpoint URL
 API_URL = "https://api.tryboxy.com/api/v1/merchants/orders/request"
 
-# File to store user credentials persistently
-CREDENTIALS_FILE = "user_credentials.json"
+# Database file path
+DB_FILE = "user_data.db"
 
 # Default values for orders
 DEFAULT_ORDER_SETTINGS = {
@@ -26,61 +26,96 @@ DEFAULT_ORDER_SETTINGS = {
     "province_code": "BGD"
 }
 
-def load_credentials() -> Dict[str, Dict[str, str]]:
-    """Load credentials from file."""
-    if os.path.exists(CREDENTIALS_FILE):
-        try:
-            with open(CREDENTIALS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except (json.JSONDecodeError, FileNotFoundError):
-            return {}
-    return {}
+def init_db():
+    """Initialize the database."""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS user_credentials
+        (telegram_id TEXT PRIMARY KEY,
+         api_key TEXT,
+         api_secret TEXT,
+         login_time TEXT)
+    ''')
+    conn.commit()
+    conn.close()
 
-def save_credentials(credentials: Dict[str, Dict[str, str]]) -> None:
-    """Save credentials to file."""
-    with open(CREDENTIALS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(credentials, f, ensure_ascii=False, indent=2)
+def encrypt_value(value: str) -> str:
+    """Simple encryption for storing sensitive data."""
+    return b64encode(value.encode()).decode()
+
+def decrypt_value(value: str) -> str:
+    """Decrypt stored sensitive data."""
+    return b64decode(value.encode()).decode()
 
 def set_credentials(chat_id: int, api_key: str, api_secret: str) -> None:
     """Save API credentials for a user."""
-    credentials = load_credentials()
-    credentials[str(chat_id)] = {
-        'api_key': api_key,
-        'api_secret': api_secret,
-        'telegram_id': chat_id,
-        'login_time': datetime.now().isoformat()
-    }
-    save_credentials(credentials)
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('INSERT OR REPLACE INTO user_credentials VALUES (?, ?, ?, ?)',
+              (str(chat_id),
+               encrypt_value(api_key),
+               encrypt_value(api_secret),
+               datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
 
 def get_credentials(chat_id: int) -> Optional[Dict[str, str]]:
     """Get API credentials for a user."""
-    credentials = load_credentials()
-    user_creds = credentials.get(str(chat_id))
-    if user_creds:
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('SELECT api_key, api_secret FROM user_credentials WHERE telegram_id = ?',
+              (str(chat_id),))
+    result = c.fetchone()
+    conn.close()
+    
+    if result:
         return {
-            'api_key': user_creds['api_key'],
-            'api_secret': user_creds['api_secret']
+            'api_key': decrypt_value(result[0]),
+            'api_secret': decrypt_value(result[1])
         }
     return None
 
 def is_user_logged_in(chat_id: int) -> bool:
     """Check if user is already logged in."""
-    credentials = load_credentials()
-    return str(chat_id) in credentials
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('SELECT 1 FROM user_credentials WHERE telegram_id = ?', (str(chat_id),))
+    result = c.fetchone() is not None
+    conn.close()
+    return result
 
 def get_user_info(chat_id: int) -> Optional[Dict[str, Any]]:
     """Get full user information including login time."""
-    credentials = load_credentials()
-    return credentials.get(str(chat_id))
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('SELECT * FROM user_credentials WHERE telegram_id = ?', (str(chat_id),))
+    result = c.fetchone()
+    conn.close()
+    
+    if result:
+        return {
+            'telegram_id': result[0],
+            'api_key': decrypt_value(result[1]),
+            'api_secret': decrypt_value(result[2]),
+            'login_time': result[3]
+        }
+    return None
 
 def delete_credentials(chat_id: int) -> bool:
-    """Deletes user credentials."""
-    credentials = load_credentials()
-    if str(chat_id) in credentials:
-        del credentials[str(chat_id)]
-        save_credentials(credentials)
-        return True
-    return False
+    """Delete user credentials."""
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('DELETE FROM user_credentials WHERE telegram_id = ?', (str(chat_id),))
+    deleted = c.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
 
 def get_default_order_settings() -> Dict[str, Any]:
     """Get default order settings."""

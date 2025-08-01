@@ -1,5 +1,8 @@
 user_credentials.json
+user_data.db
 .env
+user_data.db
 __pycache__/
 *.pyc
+.DS_Store
 .venv/
