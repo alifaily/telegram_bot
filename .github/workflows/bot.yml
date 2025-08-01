@@ -24,15 +24,23 @@ jobs:
         pip install -r requirements.txt
         
     - name: Create config file
-      env:
-        API_KEY: ${{ secrets.API_KEY }}
-        API_SECRET: ${{ secrets.API_SECRET }}
       run: |
         cat > config.py << 'EOF'
         import os
+        import sqlite3
         from typing import Optional, Dict, Any
         from datetime import datetime
-        
+        from base64 import b64encode, b64decode
+
+        # Get Telegram token from environment variable
+        TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN')
+
+        # Your API endpoint URL
+        API_URL = "https://api.tryboxy.com/api/v1/merchants/orders/request"
+
+        # Database file path
+        DB_FILE = "user_data.db"
+
         # Bot configuration
         TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN')
         API_KEY = os.environ.get('API_KEY')
