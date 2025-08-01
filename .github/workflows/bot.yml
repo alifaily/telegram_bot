@@ -1,0 +1,128 @@
+name: Deploy Telegram Bot
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        
+    - name: Create config file
+      env:
+        API_KEY: ${{ secrets.API_KEY }}
+        API_SECRET: ${{ secrets.API_SECRET }}
+      run: |
+        cat > config.py << 'EOF'
+        import os
+        from typing import Optional, Dict, Any
+        from datetime import datetime
+        
+        # Bot configuration
+        TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN')
+        API_KEY = os.environ.get('API_KEY')
+        API_SECRET = os.environ.get('API_SECRET')
+        
+        # API configuration
+        API_URL = "https://api.tryboxy.com/api/v1/merchants/orders/request"
+        
+        # Default order settings
+        DEFAULT_ORDER_SETTINGS = {
+            "is_fragile": False,
+            "ready_to_pick_up": False,
+            "fee_customer_payable": None,
+            "shipment_fee_type": "BY_MERCHANT",
+            "payment_type": "COLLECT_ON_DELIVERY",
+            "pick_up_type": "PICK_UP",
+            "saved_pick_up_address_uid": "01K1HBVMWTBNWQYJWEQETNVV4W",
+            "size": "M",
+            "province_code": "BGD"
+        }
+        
+        def get_default_order_settings() -> Dict[str, Any]:
+            """Get default order settings."""
+            return DEFAULT_ORDER_SETTINGS.copy()
+        
+        def load_credentials() -> Dict[str, Any]:
+            """Load user credentials from JSON file."""
+            try:
+                import json
+                with open('user_credentials.json', 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except FileNotFoundError:
+                return {}
+            except Exception as e:
+                print(f"Error loading credentials: {e}")
+                return {}
+        
+        def save_credentials(credentials: Dict[str, Any]) -> None:
+            """Save user credentials to JSON file."""
+            try:
+                import json
+                with open('user_credentials.json', 'w', encoding='utf-8') as f:
+                    json.dump(credentials, f, ensure_ascii=False, indent=2)
+            except Exception as e:
+                print(f"Error saving credentials: {e}")
+        
+        def set_credentials(chat_id: int, api_key: str, api_secret: str) -> None:
+            """Save API credentials for a user."""
+            credentials = load_credentials()
+            credentials[str(chat_id)] = {
+                'api_key': api_key,
+                'api_secret': api_secret,
+                'telegram_id': chat_id,
+                'login_time': datetime.now().isoformat()
+            }
+            save_credentials(credentials)
+        
+        def get_credentials(chat_id: int) -> Optional[Dict[str, str]]:
+            """Get API credentials for a user."""
+            credentials = load_credentials()
+            user_creds = credentials.get(str(chat_id))
+            if user_creds:
+                return {
+                    'api_key': user_creds['api_key'],
+                    'api_secret': user_creds['api_secret']
+                }
+            return None
+        
+        def is_user_logged_in(chat_id: int) -> bool:
+            """Check if user is already logged in."""
+            credentials = load_credentials()
+            return str(chat_id) in credentials
+        
+        def get_user_info(chat_id: int) -> Optional[Dict[str, Any]]:
+            """Get full user information including login time."""
+            credentials = load_credentials()
+            return credentials.get(str(chat_id))
+        
+        def delete_credentials(chat_id: int) -> bool:
+            """Delete user credentials."""
+            credentials = load_credentials()
+            if str(chat_id) in credentials:
+                del credentials[str(chat_id)]
+                save_credentials(credentials)
+                return True
+            return False
+        EOF
+        
+    - name: Run bot with deployment script
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      run: |
+        python deploy.py
